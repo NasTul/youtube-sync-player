@@ -33,6 +33,12 @@ Windows 上把 `python3` 换成 `py`。然后在浏览器打开 <http://localhos
 
 想让某个视频错开几秒，拖动它自己的进度条即可，之后的播放、后退和前进会保留时间差。“回到开头”会让所有视频重新对齐。
 
+### 保存与载入
+
+点右上角的“保存与载入”，给当前这组视频起名保存。会记住视频、播放位置、静音状态和歌词，以后点“载入”即可恢复（恢复后是暂停状态，点“全部播放”开始）。用同一个名字再保存会覆盖原来的内容。
+
+载入会替换当前页面上的视频。清除浏览器数据会同时清除保存的内容，不同浏览器之间不互通。
+
 ### 歌词
 
 - 按视频标题自动搜索，用歌词栏顶部的数字选择显示哪个视频的歌词。
@@ -51,7 +57,7 @@ Windows 上把 `python3` 换成 `py`。然后在浏览器打开 <http://localhos
 
 ## 数据
 
-链接、设置和最近 50 首歌词只保存在你的浏览器里。搜索歌词时，视频标题（有时还有频道名）会发送给 [LRCLIB](https://lrclib.net)。视频由 YouTube 的官方嵌入播放器播放。
+链接、设置、保存的视频组和最近 50 首歌词只保存在你的浏览器里。搜索歌词时，视频标题（有时还有频道名）会发送给 [LRCLIB](https://lrclib.net)。视频由 YouTube 的官方嵌入播放器播放。
 
 ---
 
@@ -88,6 +94,12 @@ On Windows, use `py` instead of `python3`. Then open <http://localhost:8765/>. P
 
 To offset one video by a few seconds, drag its own progress bar. Play, back and forward keep the offset. Restart lines all the videos up again.
 
+### Save and load
+
+Press **Save and load** at the top right to name and save the current videos. It keeps the videos, their positions, mute settings and lyrics. Press **Load** later to restore them (paused, so press Play all to start). Saving under the same name replaces the earlier version.
+
+Loading replaces the videos on the page. Clearing browser data also clears saved sets, and they are not shared between browsers.
+
 ### Lyrics
 
 - Lyrics are searched by video title. Use the numbers at the top of the lyrics panel to choose a video.
@@ -106,4 +118,4 @@ To offset one video by a few seconds, drag its own progress bar. Play, back and 
 
 ## Data
 
-Links, settings and the last 50 lyrics stay in your browser. When searching for lyrics, the video title (and sometimes the channel name) is sent to [LRCLIB](https://lrclib.net). Videos play in YouTube's official embedded player.
+Links, settings, saved sets and the last 50 lyrics stay in your browser. When searching for lyrics, the video title (and sometimes the channel name) is sent to [LRCLIB](https://lrclib.net). Videos play in YouTube's official embedded player.
