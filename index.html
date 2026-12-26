@@ -1,0 +1,561 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="strict-origin-when-cross-origin">
+<title>YouTube 同步播放器</title>
+<style>
+:root{color-scheme:dark;--bg:#14171a;--panel:#1e2327;--line:#363e44;--text:#eceff1;--dim:#9eabb3;--accent:#ffc24b;--bad:#ff8f7d}
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;display:flex;flex-direction:column;background:var(--bg);color:var(--text);font:15px/1.4 system-ui,"PingFang SC","Microsoft YaHei",sans-serif}
+button,input{font:inherit;color:inherit}
+button{min-height:40px;padding:0 14px;border:1px solid var(--line);border-radius:6px;background:var(--panel);cursor:pointer;white-space:nowrap}
+button:hover:not(:disabled){border-color:var(--dim)}
+button:disabled{opacity:.4;cursor:not-allowed}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+header{display:flex;flex-wrap:wrap;align-items:center;gap:10px 24px;padding:12px 16px}
+h1{font-size:17px;margin:0;margin-right:auto}
+.count{display:flex;align-items:center;gap:6px;color:var(--dim)}
+.count button{width:40px;padding:0;color:var(--text)}
+.count button[aria-pressed=true]{background:var(--text);color:var(--bg);font-weight:600}
+#notice{margin:0 16px 8px;padding:10px 14px;border:1px solid var(--bad);border-radius:6px;color:var(--bad)}
+.stage{flex:1;display:flex;justify-content:center;align-items:flex-start}
+main{flex:none;display:grid;gap:14px;padding:4px 16px 16px;align-content:start;justify-content:center;grid-template-columns:repeat(var(--cols),minmax(0,var(--w)))}
+.screen{position:relative;aspect-ratio:16/9;background:#000;border-radius:6px;overflow:hidden}
+.screen iframe{position:absolute;inset:0;width:100%;height:100%;border:0}
+.empty{position:absolute;inset:0;display:grid;place-items:center;padding:12px;text-align:center;color:var(--dim)}
+.slot form{display:flex;gap:6px;margin-top:6px}
+.slot input{flex:1;min-width:0;height:40px;padding:0 10px;border:1px solid var(--line);border-radius:6px;background:var(--panel)}
+.mute[aria-pressed=true]{border-color:var(--bad);color:var(--bad)}
+.msg{color:var(--bad);font-size:13px;margin:4px 0 0}
+.msg:empty{display:none}
+footer{position:sticky;bottom:0;display:flex;flex-wrap:wrap;justify-content:center;align-items:center;gap:10px;padding:12px 16px;background:var(--panel);border-top:1px solid var(--line)}
+footer button{min-height:46px;padding:0 20px;background:var(--bg)}
+#play{background:var(--accent);border-color:var(--accent);color:#231800;font-weight:600}
+#status{flex-basis:100%;text-align:center;color:var(--dim);font-size:13px}
+#lyrics{flex:1 1 0;min-width:0;max-width:640px;height:var(--side);position:sticky;top:0;display:flex;flex-direction:column;gap:8px;padding:4px 16px 12px 4px}
+#lyrics form,.lrow{display:flex;align-items:center;gap:6px}
+#lyrics input,#lyrics select,#lyrics textarea{min-width:0;height:40px;padding:0 10px;border:1px solid var(--line);border-radius:6px;background:var(--panel);color:var(--text);font:inherit}
+#lyrics input{flex:1}
+#lyrics select{flex:none;width:100%}
+#lyrics textarea{flex:1;height:auto;padding:10px;resize:none}
+.lrow{flex-wrap:wrap;color:var(--dim);font-size:13px}
+.lrow button{min-height:34px;padding:0 10px;font-size:13px;color:var(--text)}
+#lvideo button{width:34px;padding:0}
+#lvideo button[aria-pressed=true]{background:var(--text);color:var(--bg);font-weight:600}
+#lvideo{display:flex;gap:4px;margin-left:auto}
+#llist{position:relative;flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;font-size:19px;line-height:1.5}
+#llist p{margin:0;padding:6px 4px;color:var(--dim);overflow-wrap:anywhere}
+#llist.synced{padding:35% 0}
+#llist p.now{color:var(--accent);font-weight:600}
+#llist .hint{font-size:15px}
+#ledit{flex:1;min-height:0;display:flex;flex-direction:column;gap:8px}
+@media(max-width:900px){.stage{flex-direction:column;align-items:center}main{width:100%}#lyrics{flex:none;width:100%;max-width:none;height:420px;position:static;padding:4px 16px 16px}}
+[hidden]{display:none!important}
+@media(max-width:520px){main{grid-template-columns:minmax(0,1fr)}footer{gap:8px}footer button{flex:1 1 40%;padding:0 8px}}
+</style>
+</head>
+<body>
+<header>
+  <h1 data-t="title">YouTube 同步播放器</h1>
+  <div class="count" role="group" data-al="count" aria-label="视频数量"><span data-t="count">视频数量</span></div>
+  <button id="ltoggle" aria-pressed="true" data-t="hideLyrics">隐藏歌词</button>
+  <button id="lang" lang="en">English</button>
+</header>
+<div id="notice" role="alert" hidden></div>
+<div class="stage">
+<main></main>
+<aside id="lyrics" data-al="lyrics" aria-label="歌词">
+  <div class="lrow"><span data-t="lyricsFrom">歌词来自</span><div id="lvideo" data-al="lyricsWhich" role="group" aria-label="显示哪个视频的歌词"></div></div>
+  <form id="lsearch"><input data-al="searchLyrics" data-ph="searchHint" aria-label="搜索歌词" placeholder="歌手 歌名" autocomplete="off"><button data-t="search">搜索</button></form>
+  <select id="lpick" data-al="pickLyrics" aria-label="选择歌词版本" hidden></select>
+  <div id="llist" data-al="lyricsBody" tabindex="0" aria-label="歌词内容"></div>
+  <div id="ledit" hidden>
+    <textarea data-al="lyricsText" data-ph="pasteHint" aria-label="歌词文本" placeholder="粘贴歌词。带 [00:12.50] 这类时间标记的 LRC 歌词会自动滚动"></textarea>
+    <div class="lrow"><button id="lsave" data-t="useLyrics">使用这份歌词</button><button id="lcancel" data-t="cancel">取消</button></div>
+  </div>
+  <div class="lrow"><span id="loffrow"><button id="lslow" data-t="later">歌词延后</button> <span id="loff"></span> <button id="lfast" data-t="earlier">歌词提前</button></span><button id="lpaste" data-t="paste" style="margin-left:auto">粘贴歌词</button></div>
+</aside>
+</div>
+<footer>
+  <button id="restart" data-t="restart">回到开头</button>
+  <button id="back" data-t="back">后退 5 秒</button>
+  <button id="play" data-t="play">全部播放</button>
+  <button id="pause" data-t="pause">全部暂停</button>
+  <button id="forward" data-t="forward">前进 5 秒</button>
+  <div id="status" role="status"></div>
+</footer>
+<script>
+const MAX = 6, KEY = 'yt-sync';
+const $ = s => document.querySelector(s);
+const grid = $('main'), statusEl = $('#status');
+const slots = [];
+let saved = {};
+try { saved = JSON.parse(localStorage.getItem(KEY)) || {}; } catch {}
+const urls = Array.from({length: MAX}, (_, i) => String(saved.urls?.[i] || ''));
+let count = Math.min(MAX, Math.max(1, Number(saved.count) || 2));
+let lang = saved.lang === 'en' ? 'en' : 'zh';
+let lyricsOn = saved.lyricsOn !== false;
+let apiReady = false;
+let job = null;          // 正在进行的“缓冲对齐”
+
+function save() { try { localStorage.setItem(KEY, JSON.stringify({count, urls, lyricsOn, lang})); } catch {} }
+function notice(key) { say($('#notice'), key); $('#notice').hidden = false; }
+
+/* ---------- 界面语言 ---------- */
+const TEXT = {
+  zh: {
+    title: 'YouTube 同步播放器', count: '视频数量', countN: '{0} 个视频', video: '视频 {0}',
+    empty: '在下方粘贴 YouTube 链接', link: '视频 {0} 的链接', linkHint: '视频 {0} 的 YouTube 链接',
+    load: '载入', mute: '静音', muted: '已静音',
+    restart: '回到开头', back: '后退 5 秒', play: '全部播放', pause: '全部暂停', forward: '前进 5 秒',
+    idle: '载入视频后即可同步控制', ready: '已就绪 {0} / {1} 个视频', buffering: '正在缓冲，准备同时开始…',
+    late: '有视频加载较慢或在播广告，可能没有对齐；等它播放后点“后退 5 秒”或“回到开头”可重新对齐',
+    badLink: '无法识别这个链接，请粘贴 YouTube 视频地址', errId: '视频编号无效', errPlayer: '播放器出错，请重新载入',
+    errGone: '视频不存在或为私享视频', errEmbed: '视频不可用，或作者不允许在其他网站播放',
+    errOrigin: '请通过 http://localhost 打开本页，而不是直接双击 HTML 文件', errOther: '无法播放（错误 {0}）',
+    fileNotice: 'YouTube 不支持直接双击打开的网页。请双击同目录的 start.command，或用本地服务器打开本页。',
+    offline: '无法连接 YouTube，请检查网络后刷新页面。',
+    lyrics: '歌词', hideLyrics: '隐藏歌词', showLyrics: '显示歌词', lyricsFrom: '歌词来自', lyricsWhich: '显示哪个视频的歌词',
+    searchLyrics: '搜索歌词', searchHint: '歌手 歌名', search: '搜索', pickLyrics: '选择歌词版本', lyricsBody: '歌词内容',
+    lyricsText: '歌词文本', pasteHint: '粘贴歌词。带 [00:12.50] 这类时间标记的 LRC 歌词会自动滚动',
+    useLyrics: '使用这份歌词', cancel: '取消', paste: '粘贴歌词', later: '歌词延后', earlier: '歌词提前',
+    offNone: '无偏移', offEarly: '提前 {0} 秒', offLate: '延后 {0} 秒',
+    searching: '正在搜索歌词…', searchFailed: '歌词搜索失败，请检查网络后再点“搜索”',
+    noLyrics: '没有找到歌词。可以改成“歌手 歌名”再搜，或自己粘贴歌词',
+    reading: '正在读取视频信息…', lyricsEmpty: '载入视频后，这里会显示歌词',
+    option: '{0} · {1}（{2}）', optionPlain: '{0} · {1}（{2}，不滚动）'
+  },
+  en: {
+    title: 'YouTube Sync Player', count: 'Videos', countN: 'Number of videos: {0}', video: 'Video {0}',
+    empty: 'Paste a YouTube link below', link: 'Link for video {0}', linkHint: 'YouTube link for video {0}',
+    load: 'Load', mute: 'Mute', muted: 'Muted',
+    restart: 'Restart', back: 'Back 5 s', play: 'Play all', pause: 'Pause all', forward: 'Forward 5 s',
+    idle: 'Load a video to use the sync controls', ready: '{0} of {1} videos ready', buffering: 'Buffering so all videos start together…',
+    late: 'A video is slow to load or showing an ad, so playback may be out of sync. Once it plays, press Back 5 s or Restart to realign.',
+    badLink: 'That link was not recognized. Paste a YouTube video address.', errId: 'Invalid video ID', errPlayer: 'The player hit an error. Load the video again.',
+    errGone: 'This video does not exist or is private', errEmbed: 'Video unavailable, or its owner does not allow playback on other sites',
+    errOrigin: 'Open this page through http://localhost instead of double-clicking the HTML file', errOther: 'Cannot play this video (error {0})',
+    fileNotice: 'YouTube videos do not play when this file is opened directly. Double-click start.command in the same folder, or open the page through a local server.',
+    offline: 'Cannot reach YouTube. Check your connection, then refresh the page.',
+    lyrics: 'Lyrics', hideLyrics: 'Hide lyrics', showLyrics: 'Show lyrics', lyricsFrom: 'Lyrics for video', lyricsWhich: 'Which video to show lyrics for',
+    searchLyrics: 'Search lyrics', searchHint: 'Artist and song', search: 'Search', pickLyrics: 'Choose a lyrics version', lyricsBody: 'Lyrics text',
+    lyricsText: 'Lyrics to use', pasteHint: 'Paste lyrics. LRC lyrics with time tags such as [00:12.50] scroll automatically.',
+    useLyrics: 'Use these lyrics', cancel: 'Cancel', paste: 'Paste lyrics', later: 'Later', earlier: 'Earlier',
+    offNone: 'No offset', offEarly: '{0} s earlier', offLate: '{0} s later',
+    searching: 'Searching for lyrics…', searchFailed: 'Lyrics search failed. Check your connection, then press Search.',
+    noLyrics: 'No lyrics found. Search again by artist and song, or paste your own.',
+    reading: 'Reading video details…', lyricsEmpty: 'Lyrics appear here once a video is loaded',
+    option: '{0} · {1} ({2})', optionPlain: '{0} · {1} ({2}, no scrolling)'
+  }
+};
+const tr = (key, v = []) => TEXT[lang][key].replace(/\{(\d)\}/g, (_, i) => v[i]);
+// 元素上记下文字的键（data-t 文本、data-al 无障碍标签、data-ph 占位提示），切换语言时统一重写
+function translate(root) {
+  for (const el of [root, ...root.querySelectorAll('[data-t],[data-al],[data-ph]')]) {
+    const {t, al, ph} = el.dataset, v = JSON.parse(el.dataset.v || '[]');
+    if (t) el.textContent = tr(t, v);
+    if (al) el.setAttribute('aria-label', tr(al, v));
+    if (ph) el.placeholder = tr(ph, v);
+  }
+}
+function say(el, key, ...v) {
+  el.dataset.t = key; el.dataset.v = JSON.stringify(v);
+  const text = key ? tr(key, v) : '';
+  if (el.textContent !== text) el.textContent = text;
+}
+function label(el, key, ...v) { el.dataset.al = key; el.dataset.v = JSON.stringify(v); el.setAttribute('aria-label', tr(key, v)); }
+function setLang(next) {
+  lang = next; save();
+  document.documentElement.lang = lang === 'zh' ? 'zh-CN' : 'en';
+  document.title = tr('title');
+  translate(document.body);
+  $('#lang').textContent = lang === 'zh' ? 'English' : '中文';
+  $('#lang').lang = lang === 'zh' ? 'en' : 'zh-CN';
+}
+$('#lang').onclick = () => { setLang(lang === 'zh' ? 'en' : 'zh'); layout(); };
+
+function parseId(text) {
+  text = text.trim();
+  const ok = id => /^[\w-]{11}$/.test(id || '') ? id : null;
+  if (ok(text)) return text;
+  try {
+    const u = new URL(/^https?:\/\//i.test(text) ? text : 'https://' + text);
+    const host = u.hostname.replace(/^(www|m|music)\./, '');
+    const p = u.pathname.split('/').filter(Boolean);
+    if (host === 'youtu.be') return ok(p[0]);
+    if (host === 'youtube.com' || host === 'youtube-nocookie.com')
+      return ok(u.searchParams.get('v')) || (['shorts','live','embed','v'].includes(p[0]) ? ok(p[1]) : null);
+  } catch {}
+  return null;
+}
+
+/* ---------- 单个视频 ---------- */
+function makeSlot(i) {
+  const el = document.createElement('section');
+  el.className = 'slot';
+  label(el, 'video', i + 1);
+  el.innerHTML = `<div class="screen"><div class="empty" data-t="empty"></div></div>
+    <form><input data-al="link" data-ph="linkHint" data-v="[${i + 1}]" autocomplete="off" spellcheck="false">
+    <button data-t="load"></button><button type="button" class="mute" aria-pressed="false" data-t="mute"></button></form><p class="msg" role="alert"></p>`;
+  translate(el);
+  const s = {i, el, player: null, ready: false, failed: false, muted: false, id: null};
+  const input = el.querySelector('input');
+  input.value = urls[i];
+  el.querySelector('form').onsubmit = e => { e.preventDefault(); submit(); };
+  input.onpaste = () => setTimeout(submit);
+  function submit() {
+    const id = parseId(input.value);
+    if (!id) return message(s, 'badLink');
+    urls[i] = input.value.trim(); save();
+    load(s, id);
+  }
+  el.querySelector('.mute').onclick = () => {
+    s.muted = !s.muted;
+    showMute(s);
+    if (!job) applyMute(s);   // 对齐期间保持静音，结束时再套用
+  };
+  grid.append(el);
+  slots.push(s);
+  if (parseId(urls[i])) load(s, parseId(urls[i]));
+}
+function message(s, key, ...v) { say(s.el.querySelector('.msg'), key, ...v); }
+function showMute(s) {
+  const b = s.el.querySelector('.mute');
+  say(b, s.muted ? 'muted' : 'mute');
+  b.setAttribute('aria-pressed', s.muted);
+}
+function applyMute(s) { if (s.ready) { s.muted ? s.player.mute() : s.player.unMute(); s.muteSet = Date.now(); } }
+
+function load(s, id) {
+  cancelJob();
+  s.id = id; s.failed = false; s.cueAt = 0; message(s, '');
+  if (!apiReady) return;
+  if (s.player) { if (s.ready) s.player.cueVideoById(id); return refresh(); }
+  const holder = document.createElement('div');
+  s.el.querySelector('.screen').replaceChildren(holder);
+  s.player = new YT.Player(holder, {
+    videoId: id,
+    playerVars: {playsinline: 1, rel: 0, origin: location.origin},
+    events: {
+      onReady() {
+        s.ready = true;
+        if (s.id !== id) s.player.cueVideoById(s.id);
+        applyMute(s); refresh();
+      },
+      onError(e) {
+        s.failed = true;
+        message(s, {2: 'errId', 5: 'errPlayer', 100: 'errGone', 101: 'errEmbed', 150: 'errEmbed', 153: 'errOrigin'}[e.data] || 'errOther', e.data);
+        refresh();
+      }
+    }
+  });
+  refresh();
+}
+
+/* ---------- 同步控制 ---------- */
+const active = () => slots.filter(s => s.ready && !s.failed);
+const state = s => s.player.getPlayerState();
+const started = s => ![-1, 5].includes(state(s));
+const time = s => started(s) ? s.player.getCurrentTime() || 0 : s.cueAt || 0;   // cueAt：还没播放时预设的起点
+
+function refresh() {
+  const n = active().length;
+  for (const b of document.querySelectorAll('footer button')) b.disabled = !n;
+  if (!job) n ? say(statusEl, 'ready', n, count) : say(statusEl, 'idle');
+}
+function cancelJob() {
+  if (!job) return;
+  clearInterval(job.timer);
+  job = null;
+  active().forEach(applyMute);
+  refresh();
+}
+
+// 先让每个视频静音缓冲并停在起点，全部就绪后再同时开始，避免加载快慢造成错位
+function playFrom(targets) {
+  cancelJob();
+  const items = targets.map(([s, at]) => ({s, at, primed: false}));
+  if (!items.length) return;
+  const begin = Date.now();
+  job = {items};
+  say(statusEl, 'buffering');
+  for (const {s, at} of items) {
+    s.player.mute();
+    if (started(s)) s.player.seekTo(at, true);
+    s.player.playVideo();
+  }
+  job.timer = setInterval(() => {
+    for (const x of items) {
+      if (!x.primed && !x.s.failed && state(x.s) === 1) {
+        x.primed = true;
+        x.s.player.pauseVideo();
+        x.s.player.seekTo(x.at, true);
+        x.when = Date.now();
+      }
+    }
+    const live = items.filter(x => !x.s.failed);
+    const all = live.every(x => x.primed && state(x.s) === 2 && Date.now() - x.when > 250);
+    const late = Date.now() - begin > 12000;
+    if (!all && !late) return;
+    clearInterval(job.timer);
+    job = null;
+    for (const x of live) x.s.player.playVideo();
+    for (const x of live) applyMute(x.s);
+    refresh();
+    if (late && !all) say(statusEl, 'late');
+  }, 50);
+}
+
+function moveAll(where, forward = false) {
+  const playing = !!job || active().some(s => [1, 3].includes(state(s)));
+  const pending = job?.items;
+  const targets = [];
+  for (const s of active()) {
+    const from = pending?.find(x => x.s === s)?.at ?? time(s);
+    let at = Math.max(0, where(from));
+    const end = s.player.getDuration();
+    if (forward && end) {
+      if (state(s) === 0 || from > end - 1.5) continue;   // 已播完或马上播完的不再前进
+      at = Math.min(at, end - 1);
+    }
+    targets.push([s, at]);
+  }
+  if (playing) return playFrom(targets);
+  for (const [s, at] of targets) {
+    if (!started(s)) {                  // 还没播过：只改起点，不开始播放
+      if (at !== time(s)) { s.cueAt = at; s.player.cueVideoById({videoId: s.id, startSeconds: at}); }
+      continue;
+    }
+    const ended = state(s) === 0;
+    s.player.seekTo(at, true);
+    if (ended) s.player.pauseVideo();   // 已播完的视频跳转后会自动播放
+  }
+}
+$('#play').onclick = () => { if (!job) playFrom(active().map(s => [s, state(s) === 0 ? 0 : time(s)])); };
+$('#pause').onclick = () => { cancelJob(); active().forEach(s => s.player.pauseVideo()); };
+$('#back').onclick = () => moveAll(t => t - 5);
+$('#forward').onclick = () => moveAll(t => t + 5, true);
+$('#restart').onclick = () => moveAll(() => 0);
+
+// 用户在 YouTube 自带控件里静音时，同步按钮状态
+setInterval(() => {
+  if (job) return;
+  for (const s of active()) {
+    if (Date.now() - (s.muteSet || 0) < 1500) continue;
+    const m = s.player.isMuted();
+    if (m !== s.muted) { s.muted = m; showMute(s); }
+  }
+}, 500);
+
+/* ---------- 数量与布局 ---------- */
+function setCount(n) {
+  cancelJob();
+  count = n; save();
+  while (slots.length > n) { const s = slots.pop(); s.ready = false; s.player?.destroy(); s.el.remove(); }
+  while (slots.length < n) makeSlot(slots.length);
+  document.querySelectorAll('.count button').forEach((b, i) => b.setAttribute('aria-pressed', i + 1 === n));
+  layout(); refresh();
+}
+function layout() {
+  const cols = Math.min(count, 2);          // 每行最多两个
+  const rows = Math.min(2, Math.ceil(count / cols));   // 超过两行时页面滚动，不再缩小画面
+  const side = lyricsOn && innerWidth > 900;
+  const room = innerHeight - $('header').offsetHeight - $('footer').offsetHeight - 24;
+  const h = Math.max(170, room / rows - 62);
+  grid.style.setProperty('--cols', cols);
+  const fit = side ? (document.documentElement.clientWidth - 320 - 32 - 14 * (cols - 1)) / cols : Infinity;   // 给歌词留至少 320px
+  grid.style.setProperty('--w', Math.floor(Math.min(h * 16 / 9, fit)) + 'px');
+  $('#lyrics').style.setProperty('--side', Math.max(320, room + 24) + 'px');
+}
+addEventListener('resize', layout);
+
+/* ---------- 歌词（数据来自 lrclib.net） ---------- */
+const LKEY = 'yt-sync-lyrics';
+let lyricSlot = 0, shownKey = '', nowLine = -1, holdUntil = 0;
+let lyricStore = {};
+try { lyricStore = JSON.parse(localStorage.getItem(LKEY)) || {}; } catch {}
+const lyricData = {};     // 视频编号 -> {query, results, pick, text, offset, status}
+const lyricVideo = () => slots[lyricSlot]?.id || null;
+
+function parseLyrics(text) {
+  const lines = [];
+  let shift = Number(/\[offset:\s*([+-]?\d+)\]/i.exec(text)?.[1] || 0) / 1000;
+  for (const raw of text.split(/\r?\n/)) {
+    const tags = [...raw.matchAll(/\[(\d+):(\d+(?:[.:]\d+)?)\]/g)];
+    const words = raw.replace(/\[(\d+):(\d+(?:[.:]\d+)?)\]/g, '').replace(/<\d+:\d+(?:\.\d+)?>/g, '').trim();
+    for (const m of tags) lines.push({t: Math.max(0, m[1] * 60 + Number(m[2].replace(':', '.')) - shift), words});
+  }
+  if (lines.length) return {synced: true, lines: lines.sort((a, b) => a.t - b.t)};
+  return {synced: false, lines: text.split(/\r?\n/).filter(l => !/^\[[a-z]+:.*\]$/i.test(l.trim())).map(words => ({words}))};
+}
+function cleanTitle(title) {
+  return title
+    .replace(/[(\[（【「][^)\]）】」]*(official|video|audio|lyric|\bmv\b|m\/v|\bhd\b|\b4k\b|remaster|visuali[sz]er|官方|歌词|歌詞|动态|動態|高清|完整版)[^)\]）】」]*[)\]）】」]/gi, ' ')
+    .replace(/\b(official\s+)?(music\s+video|lyrics?\s+video|official\s+(video|audio|mv))\b|\bM\/?V\b|官方|歌词版|歌詞版|高清/gi, ' ')
+    .replace(/[【】《》「」『』|｜\[\]]/g, ' ').replace(/\s+[-–—]\s*$/, '').replace(/\s+/g, ' ').trim();
+}
+async function findLyrics(id, queries, duration) {
+  const d = lyricData[id] ||= {offset: 0};
+  const run = d.run = Symbol();
+  d.query = queries[0]; d.status = 'searching'; d.results = []; d.text = ''; d.pick = 0; d.offset = 0;
+  drawLyrics();
+  let results = [], failed = false;
+  try {
+    for (const q of queries) {
+      const res = await fetch('https://lrclib.net/api/search?q=' + encodeURIComponent(q), {signal: AbortSignal.timeout(20000)});
+      if (!res.ok) throw new Error(res.status);
+      results = (await res.json()).filter(x => x.syncedLyrics || x.plainLyrics);
+      if (results.length) { d.query = q; break; }
+    }
+  } catch { failed = true; }
+  if (d.run !== run) return;
+  // 优先带时间轴、时长接近视频的版本
+  const score = (x, i) => i + (duration ? Math.min(60, Math.abs(x.duration - duration)) / 2 : 0) - (x.syncedLyrics ? 15 : 0);
+  d.results = results.map((x, i) => [score(x, i), x]).sort((a, b) => a[0] - b[0]).map(x => x[1]).slice(0, 15);
+  d.status = failed ? 'searchFailed' : 'noLyrics';
+  if (d.results.length) pickLyrics(id, 0); else drawLyrics();
+}
+function pickLyrics(id, i) {
+  const d = lyricData[id], x = d.results[i];
+  d.pick = i; d.text = x.syncedLyrics || x.plainLyrics;
+  storeLyrics(id); drawLyrics();
+}
+function storeLyrics(id) {
+  const {text, offset, query} = lyricData[id];
+  delete lyricStore[id];
+  lyricStore[id] = {text, offset, query};
+  for (const k of Object.keys(lyricStore).slice(0, -50)) delete lyricStore[k];   // 只保留最近 50 首
+  try { localStorage.setItem(LKEY, JSON.stringify(lyricStore)); } catch {}
+}
+function drawLyrics() {
+  const id = lyricVideo(), d = id && lyricData[id], list = $('#llist');
+  $('#lvideo').replaceChildren(...slots.map((s, i) => {
+    const b = document.createElement('button');
+    b.textContent = i + 1; label(b, 'video', i + 1); b.setAttribute('aria-pressed', i === lyricSlot);
+    b.onclick = () => { lyricSlot = i; closeEdit(); drawLyrics(); };
+    return b;
+  }));
+  $('#lsearch input').value = d?.query || '';
+  $('#lsearch button').disabled = $('#lpaste').disabled = !id;
+  const pick = $('#lpick');
+  pick.hidden = !(d?.results?.length > 1);
+  pick.replaceChildren(...(d?.results || []).map((x, i) => {
+    const len = Math.round(x.duration || 0);
+    const o = new Option('', i, false, i === d.pick);
+    say(o, x.syncedLyrics ? 'option' : 'optionPlain', x.trackName, x.artistName, `${Math.floor(len / 60)}:${String(len % 60).padStart(2, '0')}`);
+    return o;
+  }));
+  const parsed = d?.text ? parseLyrics(d.text) : null;
+  if (d) d.parsed = parsed;
+  nowLine = -1; holdUntil = 0;
+  list.classList.toggle('synced', !!parsed?.synced);
+  const lines = parsed ? parsed.lines.map(l => l.words || '♪') : [d?.status || (id ? 'reading' : 'lyricsEmpty')];
+  list.replaceChildren(...lines.map(t => {
+    const p = document.createElement('p');
+    if (parsed) p.textContent = t; else { say(p, t); p.className = 'hint'; }
+    return p;
+  }));
+  list.scrollTop = 0;
+  $('#loffrow').hidden = !parsed?.synced;
+  showOffset(d?.offset);
+}
+function tickLyrics() {
+  if (!lyricsOn) return;
+  if (lyricSlot >= slots.length) { lyricSlot = 0; closeEdit(); }
+  const s = slots[lyricSlot], id = s.id;
+  const key = slots.length + '/' + lyricSlot + '/' + id;
+  if (key !== shownKey) {
+    shownKey = key; closeEdit();
+    if (id && !lyricData[id] && lyricStore[id]) lyricData[id] = {...lyricStore[id]};
+    drawLyrics();
+  }
+  if (!id || !s.ready || s.failed) return;
+  const d = lyricData[id];
+  if (!d) {
+    const v = s.player.getVideoData?.();
+    if (!v?.title || v.video_id !== id) return;
+    const title = cleanTitle(v.title) || v.title;
+    const author = (v.author || '').replace(/\s+-\s+Topic$|VEVO$/i, '').trim();
+    const full = title.toLowerCase().includes(author.toLowerCase()) ? title : author + ' ' + title;
+    // 频道名常常不是歌手，所以标题里已有“歌手 - 歌名”时先只搜标题
+    const queries = /\s[-–—]\s/.test(title) ? [title, full] : [full, title];
+    const cjk = title.replace(/[^\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}\s]/gu, ' ').replace(/\s+/g, ' ').trim();
+    if (cjk) queries.push(cjk);           // “周杰倫 Jay Chou 晴天 Sunny Day” 再试一次纯中文
+    findLyrics(id, [...new Set(queries)], s.player.getDuration());
+    return;
+  }
+  if (!d.parsed?.synced || job) return;
+  const t = time(s) + d.offset;
+  let n = d.parsed.lines.findLastIndex(l => l.t <= t);
+  const list = $('#llist');
+  if (n === nowLine && !holdUntil) return;
+  if (n !== nowLine) {
+    list.children[nowLine]?.classList.remove('now');
+    list.children[n]?.classList.add('now');
+    nowLine = n;
+  }
+  if (Date.now() < holdUntil) return;    // 用户正在手动翻看
+  holdUntil = 0;
+  const p = list.children[Math.max(0, n)];
+  if (p) list.scrollTo({top: p.offsetTop - list.clientHeight / 2 + p.offsetHeight / 2, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth'});
+}
+for (const e of ['wheel', 'touchmove', 'pointerdown', 'keydown']) $('#llist').addEventListener(e, () => { holdUntil = Date.now() + 4000; }, {passive: true});
+$('#lsearch').onsubmit = e => {
+  e.preventDefault();
+  const q = $('#lsearch input').value.trim(), id = lyricVideo();
+  if (q && id) { closeEdit(); findLyrics(id, [q], slots[lyricSlot].ready ? slots[lyricSlot].player.getDuration() : 0); }
+};
+$('#lpick').onchange = e => pickLyrics(lyricVideo(), Number(e.target.value));
+function showOffset(n) { say($('#loff'), !n ? 'offNone' : n > 0 ? 'offEarly' : 'offLate', Math.abs(n || 0)); }
+function nudge(by) {
+  const id = lyricVideo(), d = lyricData[id];
+  d.offset = Math.round((d.offset + by) * 10) / 10;
+  storeLyrics(id);
+  showOffset(d.offset);
+}
+$('#lslow').onclick = () => nudge(-0.5);
+$('#lfast').onclick = () => nudge(0.5);
+function closeEdit() { $('#ledit').hidden = true; $('#llist').hidden = false; }
+$('#lpaste').onclick = () => {
+  $('#ledit textarea').value = lyricData[lyricVideo()]?.text || '';
+  $('#ledit').hidden = false; $('#llist').hidden = true; $('#ledit textarea').focus();
+};
+$('#lcancel').onclick = closeEdit;
+$('#lsave').onclick = () => {
+  const text = $('#ledit textarea').value.trim(), id = lyricVideo();
+  if (!text || !id) return;
+  const d = lyricData[id] ||= {};
+  d.run = null; d.text = text; d.offset = 0; d.results = [];
+  storeLyrics(id); closeEdit(); drawLyrics();
+};
+function showLyrics(on) {
+  lyricsOn = on; save();
+  $('#lyrics').hidden = !on;
+  say($('#ltoggle'), on ? 'hideLyrics' : 'showLyrics');
+  $('#ltoggle').setAttribute('aria-pressed', on);
+  layout();
+}
+$('#ltoggle').onclick = () => showLyrics(!lyricsOn);
+setInterval(tickLyrics, 150);
+for (let n = 1; n <= MAX; n++) {
+  const b = document.createElement('button');
+  b.textContent = n;
+  label(b, 'countN', n);
+  b.onclick = () => setCount(n);
+  $('.count').append(b);
+}
+setLang(lang);
+setCount(count);
+showLyrics(lyricsOn);
+
+window.onYouTubeIframeAPIReady = () => { apiReady = true; slots.forEach(s => s.id && load(s, s.id)); };
+if (location.protocol === 'file:') notice('fileNotice');
+const api = document.createElement('script');
+api.src = 'https://www.youtube.com/iframe_api';
+api.onerror = () => notice('offline');
+document.head.append(api);
+</script>
+</body>
+</html>
