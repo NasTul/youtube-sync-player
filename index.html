@@ -52,6 +52,19 @@ footer button{min-height:46px;padding:0 20px;background:var(--bg)}
 #llist .hint{font-size:15px}
 #ledit{flex:1;min-height:0;display:flex;flex-direction:column;gap:8px}
 @media(max-width:900px){.stage{flex-direction:column;align-items:center}main{width:100%}#lyrics{flex:none;width:100%;max-width:none;height:420px;position:static;padding:4px 16px 16px}}
+#sets{width:min(560px,calc(100vw - 32px));max-height:80vh;padding:18px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--text)}
+#sets::backdrop{background:#000a}
+.shead,#ssave,#slist li{display:flex;align-items:center;gap:8px}
+.shead h2{font-size:17px;margin:0 auto 0 0}
+#ssave{margin-top:12px}
+#ssave input{flex:1;min-width:0;height:40px;padding:0 10px;border:1px solid var(--line);border-radius:6px;background:var(--panel)}
+#smsg{margin:8px 0;font-size:13px;color:var(--dim)}
+#slist{list-style:none;margin:0;padding:0}
+#slist li{padding:10px 0;border-top:1px solid var(--line)}
+#slist li>div{flex:1;min-width:0}
+#slist b,#slist small{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#slist small{color:var(--dim);font-size:13px}
+#slist .sure{border-color:var(--bad);color:var(--bad)}
 [hidden]{display:none!important}
 @media(max-width:520px){main{grid-template-columns:minmax(0,1fr)}footer{gap:8px}footer button{flex:1 1 40%;padding:0 8px}}
 </style>
@@ -60,6 +73,7 @@ footer button{min-height:46px;padding:0 20px;background:var(--bg)}
 <header>
   <h1 data-t="title">YouTube 同步播放器</h1>
   <div class="count" role="group" data-al="count" aria-label="视频数量"><span data-t="count">视频数量</span></div>
+  <button id="sopen" data-t="sets">保存与载入</button>
   <button id="ltoggle" aria-pressed="true" data-t="hideLyrics">隐藏歌词</button>
   <button id="lang" lang="en">English</button>
 </header>
@@ -78,6 +92,12 @@ footer button{min-height:46px;padding:0 20px;background:var(--bg)}
   <div class="lrow"><span id="loffrow"><button id="lslow" data-t="later">歌词延后</button> <span id="loff"></span> <button id="lfast" data-t="earlier">歌词提前</button></span><button id="lpaste" data-t="paste" style="margin-left:auto">粘贴歌词</button></div>
 </aside>
 </div>
+<dialog id="sets" data-al="sets">
+  <div class="shead"><h2 data-t="sets"></h2><button id="sclose" data-t="close"></button></div>
+  <form id="ssave"><input data-al="setName" data-ph="setName" maxlength="80" autocomplete="off"><button data-t="saveNow"></button></form>
+  <p id="smsg" role="status"></p>
+  <ul id="slist"></ul>
+</dialog>
 <footer>
   <button id="restart" data-t="restart">回到开头</button>
   <button id="back" data-t="back">后退 5 秒</button>
@@ -125,6 +145,10 @@ const TEXT = {
     searching: '正在搜索歌词…', searchFailed: '歌词搜索失败，请检查网络后再点“搜索”',
     noLyrics: '没有找到歌词。可以改成“歌手 歌名”再搜，或自己粘贴歌词',
     reading: '正在读取视频信息…', lyricsEmpty: '载入视频后，这里会显示歌词',
+    sets: '保存与载入', close: '关闭', setName: '给这组视频起个名字', saveNow: '保存当前', replace: '覆盖保存',
+    setsHint: '会保存视频、播放位置、静音和歌词，只存在这个浏览器里', setsNone: '先载入至少一个视频，再保存',
+    saved: '已保存“{0}”', saveFailed: '保存失败，浏览器的存储空间可能已满或被禁用', noSets: '还没有保存过',
+    setInfo: '{0} 个视频 · {1} · {2}', open: '载入', remove: '删除', sure: '确认删除', defName: '未命名',
     option: '{0} · {1}（{2}）', optionPlain: '{0} · {1}（{2}，不滚动）'
   },
   en: {
@@ -147,6 +171,10 @@ const TEXT = {
     searching: 'Searching for lyrics…', searchFailed: 'Lyrics search failed. Check your connection, then press Search.',
     noLyrics: 'No lyrics found. Search again by artist and song, or paste your own.',
     reading: 'Reading video details…', lyricsEmpty: 'Lyrics appear here once a video is loaded',
+    sets: 'Save and load', close: 'Close', setName: 'Name this set of videos', saveNow: 'Save current', replace: 'Replace saved',
+    setsHint: 'Saves videos, positions, mute and lyrics, in this browser only', setsNone: 'Load at least one video before saving',
+    saved: 'Saved “{0}”', saveFailed: 'Could not save. Browser storage may be full or turned off.', noSets: 'Nothing saved yet',
+    setInfo: 'Videos: {0} · {1} · {2}', open: 'Load', remove: 'Delete', sure: 'Confirm delete', defName: 'Untitled',
     option: '{0} · {1} ({2})', optionPlain: '{0} · {1} ({2}, no scrolling)'
   }
 };
@@ -228,11 +256,11 @@ function showMute(s) {
 }
 function applyMute(s) { if (s.ready) { s.muted ? s.player.mute() : s.player.unMute(); s.muteSet = Date.now(); } }
 
-function load(s, id) {
+function load(s, id, at = 0) {
   cancelJob();
-  s.id = id; s.failed = false; s.cueAt = 0; message(s, '');
+  s.id = id; s.failed = false; s.cueAt = at; message(s, '');
   if (!apiReady) return;
-  if (s.player) { if (s.ready) s.player.cueVideoById(id); return refresh(); }
+  if (s.player) { if (s.ready) s.player.cueVideoById({videoId: id, startSeconds: at}); return refresh(); }
   const holder = document.createElement('div');
   s.el.querySelector('.screen').replaceChildren(holder);
   s.player = new YT.Player(holder, {
@@ -241,7 +269,7 @@ function load(s, id) {
     events: {
       onReady() {
         s.ready = true;
-        if (s.id !== id) s.player.cueVideoById(s.id);
+        if (s.id !== id || s.cueAt) s.player.cueVideoById({videoId: s.id, startSeconds: s.cueAt});
         applyMute(s); refresh();
       },
       onError(e) {
@@ -539,6 +567,95 @@ function showLyrics(on) {
 }
 $('#ltoggle').onclick = () => showLyrics(!lyricsOn);
 setInterval(tickLyrics, 150);
+/* ---------- 保存与载入 ---------- */
+const SKEY = 'yt-sync-sets';
+const readSets = () => { try { const a = JSON.parse(localStorage.getItem(SKEY)); return Array.isArray(a) ? a : []; } catch { return []; } };
+const writeSets = a => { try { localStorage.setItem(SKEY, JSON.stringify(a)); return true; } catch { return false; } };
+const setName = () => $('#ssave input').value.trim();
+
+function snapshot(name) {
+  return {
+    name, savedAt: Date.now(), count, lyricSlot, lyricsOn,
+    videos: slots.map((s, i) => {
+      if (!s.id) return null;
+      const usable = s.ready && !s.failed;
+      const at = job?.items.find(x => x.s === s)?.at ?? (!usable || state(s) === 0 ? 0 : time(s));
+      const d = lyricData[s.id] || lyricStore[s.id];
+      return {
+        url: urls[i], title: usable ? s.player.getVideoData?.().title || '' : '', at: Math.round(at * 100) / 100, muted: s.muted,
+        lyrics: d?.text ? {text: d.text, offset: d.offset || 0, query: d.query || ''} : null
+      };
+    })
+  };
+}
+function restore(set) {
+  cancelJob();
+  while (slots.length) { const s = slots.pop(); s.ready = false; s.player?.destroy(); s.el.remove(); }
+  const videos = set.videos.slice(0, MAX);
+  for (let i = 0; i < MAX; i++) urls[i] = videos[i]?.url || '';
+  for (const v of videos) {
+    const id = v?.lyrics && parseId(v.url);
+    if (id) { lyricData[id] = {...v.lyrics}; storeLyrics(id); }
+  }
+  lyricSlot = set.lyricSlot || 0; shownKey = '';
+  setCount(Math.min(MAX, Math.max(1, set.count)));
+  slots.forEach((s, i) => {
+    if (!videos[i]) return;
+    s.cueAt = videos[i].at || 0;         // 播放器就绪后从这里开始
+    s.muted = !!videos[i].muted; showMute(s);
+  });
+  showLyrics(set.lyricsOn !== false);
+}
+function drawSets() {
+  const sets = readSets().sort((a, b) => b.savedAt - a.savedAt);
+  const items = sets.map(set => {
+    const li = document.createElement('li'), info = document.createElement('div');
+    const b = document.createElement('b'), small = document.createElement('small');
+    b.textContent = b.title = set.name;
+    const list = set.videos.filter(Boolean);
+    const when = new Date(set.savedAt).toLocaleString(lang === 'zh' ? 'zh-CN' : 'en', {dateStyle: 'medium', timeStyle: 'short'});
+    say(small, 'setInfo', list.length, when, list.map(v => v.title || v.url).join(' / '));
+    small.title = list.map(v => v.title || v.url).join('\n');
+    info.append(b, small);
+    const open = document.createElement('button'), del = document.createElement('button');
+    say(open, 'open'); say(del, 'remove');
+    open.onclick = () => { restore(set); $('#sets').close(); };
+    del.onclick = () => {
+      if (!del.classList.contains('sure')) { del.classList.add('sure'); return say(del, 'sure'); }
+      if (writeSets(readSets().filter(x => x.name !== set.name))) drawSets(); else say($('#smsg'), 'saveFailed');
+      $('#ssave input').focus();
+    };
+    del.onblur = () => { del.classList.remove('sure'); say(del, 'remove'); };
+    li.append(info, open, del);
+    return li;
+  });
+  if (!items.length) { const li = document.createElement('li'); say(li, 'noSets'); items.push(li); }
+  $('#slist').replaceChildren(...items);
+  nameChanged();
+}
+function nameChanged() { say($('#ssave button'), readSets().some(x => x.name === setName()) ? 'replace' : 'saveNow'); }
+$('#ssave input').oninput = nameChanged;
+$('#sopen').onclick = () => {
+  const any = slots.some(s => s.id);
+  $('#ssave button').disabled = !any;
+  say($('#smsg'), any ? 'setsHint' : 'setsNone');
+  const first = slots.find(s => s.ready && !s.failed)?.player.getVideoData?.().title;
+  $('#ssave input').value = any ? (first || tr('defName')).slice(0, 80) : '';
+  drawSets();
+  $('#sets').showModal();
+  $('#ssave input').select();
+};
+$('#sclose').onclick = () => $('#sets').close();
+$('#sets').onclick = e => { if (e.target === $('#sets')) { const b = $('#sets').getBoundingClientRect(); if (e.clientX < b.left || e.clientX > b.right || e.clientY < b.top || e.clientY > b.bottom) $('#sets').close(); } };
+$('#ssave').onsubmit = e => {
+  e.preventDefault();
+  const name = setName();
+  if (!name) return $('#ssave input').focus();
+  const ok = writeSets([...readSets().filter(x => x.name !== name), snapshot(name)]);
+  ok ? say($('#smsg'), 'saved', name) : say($('#smsg'), 'saveFailed');
+  drawSets();
+};
+
 for (let n = 1; n <= MAX; n++) {
   const b = document.createElement('button');
   b.textContent = n;
@@ -550,7 +667,7 @@ setLang(lang);
 setCount(count);
 showLyrics(lyricsOn);
 
-window.onYouTubeIframeAPIReady = () => { apiReady = true; slots.forEach(s => s.id && load(s, s.id)); };
+window.onYouTubeIframeAPIReady = () => { apiReady = true; slots.forEach(s => s.id && load(s, s.id, s.cueAt)); };
 if (location.protocol === 'file:') notice('fileNotice');
 const api = document.createElement('script');
 api.src = 'https://www.youtube.com/iframe_api';
